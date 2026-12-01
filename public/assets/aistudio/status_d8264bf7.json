@@ -1,0 +1,86 @@
+{
+  "layers": {
+    "situations": {
+      "ready": true,
+      "count": 1105,
+      "updated": "2026-12-01T09:24:11Z",
+      "meta": {
+        "publication_time": "2026-12-01T09:23:00.000641221Z",
+        "skipped_no_geometry": 5
+      }
+    },
+    "bridges": {
+      "ready": true,
+      "count": 29,
+      "updated": "2026-12-01T09:24:11Z",
+      "meta": {}
+    },
+    "drips": {
+      "ready": true,
+      "count": 687,
+      "updated": "2026-12-01T09:23:53Z",
+      "meta": {
+        "publication_time": "2026-12-01T09:23:00.001165632Z"
+      }
+    },
+    "speeds": {
+      "ready": true,
+      "count": 19571,
+      "updated": "2026-12-01T09:23:57Z",
+      "meta": {
+        "publication_time": "2026-12-01T09:23:00.001796533Z",
+        "stale": 0,
+        "unknown_site": 0
+      }
+    },
+    "traveltimes": {
+      "ready": true,
+      "count": 63037,
+      "updated": "2026-12-01T09:24:00Z",
+      "meta": {
+        "publication_time": "2026-12-01T09:23:00.002537215Z",
+        "stale": 0,
+        "unknown_site": 0,
+        "skipped_straight": 2769
+      }
+    }
+  },
+  "sources": {
+    "situations": {
+      "url": "https://opendata.ndw.nu/actueel_beeld.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:23:10 GMT",
+      "fetched_at": "2026-12-01T09:23:51.664623+00:00"
+    },
+    "bridges": {
+      "url": "https://opendata.ndw.nu/planningsfeed_brugopeningen.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:23:10 GMT",
+      "fetched_at": "2026-12-01T09:23:52.097901+00:00"
+    },
+    "drips": {
+      "url": "https://opendata.ndw.nu/dynamische_route_informatie_paneel.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:23:10 GMT",
+      "fetched_at": "2026-12-01T09:23:52.594240+00:00"
+    },
+    "speed_config": {
+      "url": "https://opendata.ndw.nu/snelheden_en_intensiteiten_configuratie_meetlocaties.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:12:10 GMT",
+      "fetched_at": "2026-12-01T09:12:31.835104+00:00"
+    },
+    "speeds": {
+      "url": "https://opendata.ndw.nu/snelheden_en_intensiteiten_meetgegevens.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:23:10 GMT",
+      "fetched_at": "2026-12-01T09:23:53.108660+00:00"
+    },
+    "tt_config": {
+      "url": "https://opendata.ndw.nu/reistijden_configuratie_meetlocaties.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:13:10 GMT",
+      "fetched_at": "2026-12-01T09:13:34.576419+00:00"
+    },
+    "traveltimes": {
+      "url": "https://opendata.ndw.nu/reistijden_meetgegevens.xml.gz",
+      "last_modified": "Tue, 01 Dec 2026 09:23:10 GMT",
+      "fetched_at": "2026-12-01T09:23:57.119945+00:00"
+    }
+  },
+  "errors": {}
+}

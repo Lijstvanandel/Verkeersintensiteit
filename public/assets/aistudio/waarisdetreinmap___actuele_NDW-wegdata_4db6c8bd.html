@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!-- saved from url=(0050)https://map.waarisdetrein.nl/#11.45/52.8046/6.0611 -->
+<html lang="nl"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>waarisdetreinmap · actuele NDW-wegdata</title>
+  <link rel="stylesheet" href="./waarisdetreinmap · actuele NDW-wegdata_files/maplibre-gl.css">
+  <link rel="stylesheet" href="./waarisdetreinmap · actuele NDW-wegdata_files/style.css">
+</head>
+<body>
+  <div id="map" class="maplibregl-map"><div class="maplibregl-canvas-container maplibregl-interactive maplibregl-touch-drag-pan maplibregl-touch-zoom-rotate"><canvas class="maplibregl-canvas" tabindex="0" aria-label="Map" role="region" width="1912" height="948" style="width: 1912px; height: 948px;"></canvas></div><div class="maplibregl-control-container"><div class="maplibregl-ctrl-top-left "></div><div class="maplibregl-ctrl-top-right "><div class="maplibregl-ctrl maplibregl-ctrl-group"><button class="maplibregl-ctrl-zoom-in" type="button" title="Zoom in" aria-label="Zoom in" aria-disabled="false"><span class="maplibregl-ctrl-icon" aria-hidden="true"></span></button><button class="maplibregl-ctrl-zoom-out" type="button" title="Zoom out" aria-label="Zoom out" aria-disabled="false"><span class="maplibregl-ctrl-icon" aria-hidden="true"></span></button></div><div class="maplibregl-ctrl maplibregl-ctrl-group"><button class="maplibregl-ctrl-geolocate" type="button" title="Find my location" aria-label="Find my location"><span class="maplibregl-ctrl-icon" aria-hidden="true"></span></button></div></div><div class="maplibregl-ctrl-bottom-left "></div><div class="maplibregl-ctrl-bottom-right "><details class="maplibregl-ctrl maplibregl-ctrl-attrib" open=""><summary class="maplibregl-ctrl-attrib-button" title="Toggle attribution" aria-label="Toggle attribution"></summary><div class="maplibregl-ctrl-attrib-inner">Verkeersdata © <a href="https://www.ndw.nu/">NDW</a> | <a href="https://openfreemap.org/" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a></div></details></div></div><div class="maplibregl-popup maplibregl-popup-anchor-bottom" style="max-width: 340px; transform: translate(-50%, -100%) translate(1102px, 471px);"><div class="maplibregl-popup-tip"></div><div class="maplibregl-popup-content"><div class="pop"><h3>032vwa025010</h3><dl><dt>Snelheid</dt><dd>81 km/u</dd><dt>Intensiteit</dt><dd>300 vtg/u</dd><dt>Rijstroken</dt><dd>1</dd><dt>Gemeten</dt><dd>10:51</dd></dl><div class="id">GEO2A__R_RWSTI362521</div></div><button class="maplibregl-popup-close-button" type="button" aria-label="Close popup">×</button></div></div></div>
+
+  <aside id="panel">
+    <header>
+      <h1>waarisdetreinmap</h1>
+      <p class="sub">Actuele wegdata van <a href="https://opendata.ndw.nu/" target="_blank" rel="noopener">NDW</a> (DATEX II v3). Alleen wat nú geldt.</p>
+    </header>
+
+    <section class="layers">
+      <label class="layer"><input type="checkbox" data-layer="situations" checked="">
+        <span class="name">Situaties</span><span class="count" id="count-situations">0</span></label>
+      <div class="cats" id="cats"><label data-cat="ongeval"><input type="checkbox" checked="">
+      <span class="swatch dot" style="--c:#e31a1c"></span>
+      <span class="name">Ongeval</span><span class="count">8</span></label><label data-cat="file"><input type="checkbox" checked="">
+      <span class="swatch dot" style="--c:#b10026"></span>
+      <span class="name">File</span><span class="count">3</span></label><label data-cat="hinder"><input type="checkbox" checked="">
+      <span class="swatch dot" style="--c:#ff7f00"></span>
+      <span class="name">Hinder / obstakel</span><span class="count">193</span></label><label data-cat="afsluiting"><input type="checkbox" checked="">
+      <span class="swatch line" style="--c:#6a3d9a"></span>
+      <span class="name">Afsluiting</span><span class="count">492</span></label><label data-cat="rijstrook"><input type="checkbox" checked="">
+      <span class="swatch line" style="--c:#1f78b4"></span>
+      <span class="name">Rijstrookafsluiting</span><span class="count">207</span></label><label data-cat="werkzaamheden" class="empty"><input type="checkbox" checked="">
+      <span class="swatch dot" style="--c:#1f78b4"></span>
+      <span class="name">Werkzaamheden</span><span class="count">0</span></label><label data-cat="snelheid"><input type="checkbox" checked="">
+      <span class="swatch line" style="--c:#33a02c"></span>
+      <span class="name">Snelheidsbeperking</span><span class="count">75</span></label><label data-cat="omleiding"><input type="checkbox" checked="">
+      <span class="swatch line" style="--c:#b15928"></span>
+      <span class="name">Omleiding</span><span class="count">34</span></label><label data-cat="overig"><input type="checkbox">
+      <span class="swatch dot" style="--c:#7a7a7a"></span>
+      <span class="name">Overig</span><span class="count">89</span></label></div>
+
+      <label class="layer"><input type="checkbox" data-layer="bridges" checked="">
+        <span class="swatch dot" style="--c: var(--brug)"></span>
+        <span class="name">Brugopeningen</span><span class="count" id="count-bridges">24</span></label>
+
+      <label class="layer"><input type="checkbox" data-layer="traveltimes" checked="">
+        <span class="swatch line" style="--c: #e34a33"></span>
+        <span class="name">Vertraging (reistijden)</span><span class="count" id="count-traveltimes">5.234</span></label>
+      <div class="legend ramp">
+        <span style="--c:#fdae61">≥1,5×</span><span style="--c:#e34a33">≥2×</span><span style="--c:#7f0000;color:#fff">≥3×</span><span class="unit">t.o.v. normaal</span>
+      </div>
+
+      <label class="layer"><input type="checkbox" data-layer="speeds">
+        <span class="swatch dot" style="--c: #1a9850"></span>
+        <span class="name">Snelheden (meetpunten)</span><span class="count" id="count-speeds">19.513</span></label>
+      <div class="legend ramp">
+        <span style="--c:#d73027">&lt;30</span><span style="--c:#fc8d59">&lt;50</span><span style="--c:#fee08b">&lt;70</span><span style="--c:#91cf60">&lt;90</span><span style="--c:#1a9850">90+</span><span class="unit">km/u</span>
+      </div>
+
+      <label class="layer"><input type="checkbox" data-layer="drips" checked="">
+        <span class="swatch square" style="--c: #222"></span>
+        <span class="name">DRIP's met tekst</span><span class="count" id="count-drips">687</span></label>
+      <label class="layer sub-option"><input type="checkbox" id="drips-blank">
+        <span class="name">ook lege/uitgeschakelde DRIP's</span></label>
+    </section>
+
+    <footer>
+      <div id="updated">NDW-publicatie 10:27</div>
+      <div class="hint">Ververst elke minuut · <a href="https://map.waarisdetrein.nl/api/status.json" target="_blank">status</a></div>
+    </footer>
+  </aside>
+
+  <script src="./waarisdetreinmap · actuele NDW-wegdata_files/maplibre-gl.js.downloaden"></script>
+  <script src="./waarisdetreinmap · actuele NDW-wegdata_files/app.js.downloaden"></script>
+
+
+</body></html>

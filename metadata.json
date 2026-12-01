@@ -1,0 +1,10 @@
+{
+  "name": "Verkeersintensiteit Steenwijkerland",
+  "description": "Actuele NDW Open Data wegverkeerskaart (DATEX II v3) met het gemeentepolygoon van Steenwijkerland (GM1708): verkeerssituaties, brugopeningen, reistijdvertragingen, snelheden, verkeersintensiteit en DRIP's.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
