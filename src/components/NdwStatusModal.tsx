@@ -34,10 +34,19 @@ export const NdwStatusModal: React.FC<NdwStatusModalProps> = ({
   const layersList = status
     ? [
         { key: 'situations', label: 'Situaties (actueel_beeld)', data: status.layers.situations },
-        { key: 'bridges', label: 'Brugopeningen (planningsfeed)', data: status.layers.bridges },
+        { key: 'bridges', label: 'Beweegbare bruggen (open & dicht)', data: status.layers.bridges },
         { key: 'traveltimes', label: 'Vertraging / Reistijden', data: status.layers.traveltimes },
         { key: 'speeds', label: 'Snelheden & Intensiteiten', data: status.layers.speeds },
         { key: 'drips', label: "DRIP's (VMS)", data: status.layers.drips },
+        ...(status.layers.coverage
+          ? [
+              {
+                key: 'coverage',
+                label: 'Gemeten wegen (meetdekking)',
+                data: status.layers.coverage,
+              },
+            ]
+          : []),
       ]
     : [];
 

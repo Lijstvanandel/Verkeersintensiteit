@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   NdwBridgeProperties,
+  NdwCoverageProperties,
   NdwDripProperties,
   NdwGeoJsonCollection,
   NdwScope,
@@ -22,7 +23,9 @@ export interface UseNdwDataResult {
   traveltimes: NdwGeoJsonCollection<NdwTravelTimeProperties>;
   speeds: NdwGeoJsonCollection<NdwSpeedProperties>;
   drips: NdwGeoJsonCollection<NdwDripProperties>;
+  coverage: NdwGeoJsonCollection<NdwCoverageProperties>;
   speedsLoaded: boolean;
+  coverageLoaded: boolean;
   isSyncing: boolean;
   error: string | null;
   refreshNow: () => Promise<void>;
@@ -30,6 +33,7 @@ export interface UseNdwDataResult {
 
 export function useNdwData(
   loadSpeeds: boolean,
+  loadCoverage: boolean,
   scope: NdwScope,
   getOslAccessToken: () => Promise<string | null>,
   onHeelNlUnauthorized?: () => void
@@ -45,8 +49,11 @@ export function useNdwData(
     useState<NdwGeoJsonCollection<NdwSpeedProperties>>(EMPTY_COLLECTION);
   const [drips, setDrips] =
     useState<NdwGeoJsonCollection<NdwDripProperties>>(EMPTY_COLLECTION);
+  const [coverage, setCoverage] =
+    useState<NdwGeoJsonCollection<NdwCoverageProperties>>(EMPTY_COLLECTION);
 
   const [speedsLoaded, setSpeedsLoaded] = useState(false);
+  const [coverageLoaded, setCoverageLoaded] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,10 +63,13 @@ export function useNdwData(
     traveltimes: null,
     speeds: null,
     drips: null,
+    coverage: null,
   });
   const lastFetchedScopeRef = useRef<NdwScope>(scope);
   const loadSpeedsRef = useRef(loadSpeeds);
   loadSpeedsRef.current = loadSpeeds;
+  const loadCoverageRef = useRef(loadCoverage);
+  loadCoverageRef.current = loadCoverage;
 
   const getTokenRef = useRef(getOslAccessToken);
   getTokenRef.current = getOslAccessToken;
@@ -216,6 +226,29 @@ export function useNdwData(
           );
         }
 
+        if (
+          loadCoverageRef.current &&
+          st.layers.coverage?.ready &&
+          (mustFetch ||
+            !coverageLoaded ||
+            lastUpdatedRef.current.coverage !== st.layers.coverage.updated)
+        ) {
+          tasks.push(
+            fetchLayer<NdwCoverageProperties>(
+              '/api/ndw/coverage.geojson',
+              effectiveScope,
+              bearerToken
+            ).then((r) => {
+              if (r.unauthorized) sawUnauthorized = true;
+              if (r.data) {
+                setCoverage(r.data);
+                setCoverageLoaded(true);
+                lastUpdatedRef.current.coverage = st.layers.coverage.updated;
+              }
+            })
+          );
+        }
+
         await Promise.all(tasks);
 
         if (sawUnauthorized && effectiveScope === 'all') {
@@ -229,7 +262,7 @@ export function useNdwData(
         setIsSyncing(false);
       }
     },
-    [fetchLayer, scope, speedsLoaded]
+    [fetchLayer, scope, speedsLoaded, coverageLoaded]
   );
 
   // Lazy-load speeds immediately when user checks the layer
@@ -238,6 +271,13 @@ export function useNdwData(
       syncFromServer(false);
     }
   }, [loadSpeeds, speedsLoaded, syncFromServer]);
+
+  // Lazy-load measurement coverage layer immediately when user enables it
+  useEffect(() => {
+    if (loadCoverage && !coverageLoaded) {
+      syncFromServer(false);
+    }
+  }, [loadCoverage, coverageLoaded, syncFromServer]);
 
   // Refetch immediately when switching between GM1708 and OSL-authenticated Heel NL
   useEffect(() => {
@@ -256,7 +296,8 @@ export function useNdwData(
       lastUpdatedRef.current.bridges !== null &&
       lastUpdatedRef.current.drips !== null &&
       lastUpdatedRef.current.traveltimes !== null &&
-      (!loadSpeedsRef.current || lastUpdatedRef.current.speeds !== null);
+      (!loadSpeedsRef.current || lastUpdatedRef.current.speeds !== null) &&
+      (!loadCoverageRef.current || lastUpdatedRef.current.coverage !== null);
 
     const scheduleNext = (allReady: boolean) => {
       if (cancelled) return;
@@ -295,7 +336,9 @@ export function useNdwData(
     traveltimes,
     speeds,
     drips,
+    coverage,
     speedsLoaded,
+    coverageLoaded,
     isSyncing,
     error,
     refreshNow,

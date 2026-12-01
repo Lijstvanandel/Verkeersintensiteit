@@ -72,6 +72,7 @@ export default function App() {
 
   const ndw = useNdwData(
     visibility.speeds,
+    visibility.coverage,
     effectiveLiveScope,
     oslAuth.getValidAccessToken,
     handleHeelNlUnauthorized
@@ -252,6 +253,13 @@ export default function App() {
       }),
     };
 
+    const emptyBridgePeriod = {
+      count: 0,
+      avg_duration_min: null,
+      total_duration_min: 0,
+      max_duration_min: null,
+    };
+
     const bridges: NdwGeoJsonCollection<NdwBridgeProperties> = {
       type: 'FeatureCollection',
       features: snap.bridges.map((br) => ({
@@ -261,12 +269,25 @@ export default function App() {
           id: br.id,
           layer: 'bridges',
           title: br.title,
+          road: '',
+          authority: 'NDW-log',
+          traffic_type: 'wegverkeer',
           ris_code: br.ris_code,
           source: 'NDW-log',
+          catalog_source: 'ndw',
+          ndw_connected: true,
           state: br.state,
           start_time: br.start_time,
           end_time: br.end_time,
           duration_min: br.duration_min,
+          last_opening_at: br.start_time,
+          next_opening_at: null,
+          stats: {
+            h24: emptyBridgePeriod,
+            week: emptyBridgePeriod,
+            month: emptyBridgePeriod,
+            observed_days: 0,
+          },
           in_gm1708: true,
           in_region: true,
         },
@@ -348,6 +369,7 @@ export default function App() {
         return {
           ...prev,
           bridges: true,
+          showClosedBridges: prev.showClosedBridges || item.properties.state === 'closed',
           showUpcomingBridges:
             prev.showUpcomingBridges || item.properties.state === 'upcoming',
         };
@@ -356,9 +378,11 @@ export default function App() {
         return {
           ...prev,
           traveltimes: true,
-          showNormalRegionalTraveltimes:
-            prev.showNormalRegionalTraveltimes || !item.properties.delayed,
+          coverage: prev.coverage || !item.properties.delayed,
         };
+      }
+      if (item.properties.layer === 'coverage') {
+        return { ...prev, coverage: true };
       }
       if (item.properties.layer === 'speeds') {
         return { ...prev, speeds: true };
@@ -416,7 +440,9 @@ export default function App() {
           traveltimes={activeTraveltimes}
           speeds={activeSpeeds}
           drips={activeDrips}
+          coverage={ndw.coverage}
           speedsLoaded={viewMode === 'history' ? true : ndw.speedsLoaded}
+          coverageLoaded={ndw.coverageLoaded}
           onFocusGm1708={handleFocusGm1708}
           onOpenStatusModal={() => setIsStatusModalOpen(true)}
           onOpenStatsModal={() => setIsStatsModalOpen(true)}
@@ -446,6 +472,7 @@ export default function App() {
               traveltimes={activeTraveltimes}
               speeds={activeSpeeds}
               drips={activeDrips}
+              coverage={ndw.coverage}
               selectedItem={selectedItem}
               onSelectItem={handleSelectItem}
               onOpenDetailDrawer={() => setIsDetailDrawerOpen(true)}
@@ -505,6 +532,8 @@ export default function App() {
         onClose={() => setIsStatsModalOpen(false)}
         historySync={historySync}
         oslAuth={oslAuth}
+        scope={effectiveLiveScope}
+        bridges={ndw.bridges}
         onJumpToAnomaly={handleJumpToAnomaly}
         onFocusLocation={handleFocusLocation}
       />

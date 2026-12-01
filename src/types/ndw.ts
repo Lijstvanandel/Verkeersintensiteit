@@ -41,12 +41,13 @@ export interface NdwLayerVisibility {
   situations: boolean;
   categories: Record<SituationCategory, boolean>;
   bridges: boolean;
+  showClosedBridges: boolean;
   showUpcomingBridges: boolean;
   traveltimes: boolean;
-  showNormalRegionalTraveltimes: boolean;
   speeds: boolean;
   drips: boolean;
   showBlankDrips: boolean;
+  coverage: boolean;
 }
 
 export const DEFAULT_NDW_VISIBILITY: NdwLayerVisibility = {
@@ -63,12 +64,13 @@ export const DEFAULT_NDW_VISIBILITY: NdwLayerVisibility = {
     overig: false,
   },
   bridges: true,
-  showUpcomingBridges: false,
+  showClosedBridges: true,
+  showUpcomingBridges: true,
   traveltimes: true,
-  showNormalRegionalTraveltimes: false,
   speeds: true,
   drips: true,
   showBlankDrips: false,
+  coverage: false,
 };
 
 export interface NdwSituationProperties {
@@ -91,16 +93,53 @@ export interface NdwSituationProperties {
   geom_kind: 'point' | 'line';
 }
 
+export interface NdwBridgePeriodStats {
+  count: number;
+  avg_duration_min: number | null;
+  total_duration_min: number;
+  max_duration_min: number | null;
+}
+
+export interface NdwBridgeStats {
+  h24: NdwBridgePeriodStats;
+  week: NdwBridgePeriodStats;
+  month: NdwBridgePeriodStats;
+  observed_days: number;
+}
+
 export interface NdwBridgeProperties {
   id: string;
   layer: 'bridges';
   title: string;
+  road: string;
+  authority: string;
+  traffic_type: string;
   ris_code: string;
   source: string;
-  state: 'active' | 'upcoming';
+  catalog_source: 'ndw' | 'pdok_bgt';
+  ndw_connected: boolean;
+  state: 'active' | 'upcoming' | 'closed';
   start_time: string | null;
   end_time: string | null;
   duration_min: number | null;
+  last_opening_at: string | null;
+  next_opening_at: string | null;
+  stats: NdwBridgeStats;
+  in_gm1708: boolean;
+  in_region: boolean;
+}
+
+export interface NdwCoverageProperties {
+  id: string;
+  layer: 'coverage';
+  kind: 'traveltime_route' | 'speed_sensor';
+  name: string;
+  road: string;
+  has_live_data: boolean;
+  has_deviation: boolean;
+  length_m: number | null;
+  lanes: number | null;
+  equipment: string;
   in_gm1708: boolean;
   in_region: boolean;
 }
@@ -157,7 +196,8 @@ export type NdwFeatureProperties =
   | NdwBridgeProperties
   | NdwTravelTimeProperties
   | NdwSpeedProperties
-  | NdwDripProperties;
+  | NdwDripProperties
+  | NdwCoverageProperties;
 
 export interface NdwGeoJsonFeature<P = NdwFeatureProperties> {
   type: 'Feature';
@@ -194,6 +234,7 @@ export interface NdwStatusResponse {
     drips: NdwLayerStatus;
     speeds: NdwLayerStatus;
     traveltimes: NdwLayerStatus;
+    coverage: NdwLayerStatus;
   };
   sources: {
     situations: NdwSourceStatus;
@@ -211,6 +252,27 @@ export interface NdwStatusResponse {
 export interface SelectedNdwItem {
   properties: NdwFeatureProperties;
   lngLat: [number, number];
+}
+
+export interface NdwBridgeStatsRow extends NdwBridgeProperties {
+  lon: number;
+  lat: number;
+}
+
+export interface NdwBridgeStatsResponse {
+  scope: NdwScope;
+  generated_at: string;
+  totals: {
+    total_bridges: number;
+    open_now: number;
+    upcoming: number;
+    closed_now: number;
+    ndw_connected: number;
+    events_24h: number;
+    events_week: number;
+    events_month: number;
+  };
+  bridges: NdwBridgeStatsRow[];
 }
 
 // ============================================================================
@@ -274,7 +336,7 @@ export interface NdwBridgeLogPoint {
   id: string;
   title: string;
   ris_code: string;
-  state: 'active' | 'upcoming';
+  state: 'active' | 'upcoming' | 'closed';
   start_time: string | null;
   end_time: string | null;
   duration_min: number | null;

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { X, AlertTriangle, ExternalLink, Clock, BarChart3, Lock } from 'lucide-react';
 import {
   NdwBridgeProperties,
+  NdwCoverageProperties,
   NdwDripProperties,
   NdwGeoJsonCollection,
   NdwLayerVisibility,
@@ -27,7 +28,9 @@ interface NdwLayerPanelProps {
   traveltimes: NdwGeoJsonCollection<NdwTravelTimeProperties>;
   speeds: NdwGeoJsonCollection<NdwSpeedProperties>;
   drips: NdwGeoJsonCollection<NdwDripProperties>;
+  coverage: NdwGeoJsonCollection<NdwCoverageProperties>;
   speedsLoaded: boolean;
+  coverageLoaded: boolean;
   onFocusGm1708: () => void;
   onOpenStatusModal: () => void;
   onOpenStatsModal?: () => void;
@@ -65,7 +68,9 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
   traveltimes,
   speeds,
   drips,
+  coverage,
   speedsLoaded,
+  coverageLoaded,
   onFocusGm1708,
   onOpenStatusModal,
   onOpenStatsModal,
@@ -105,12 +110,19 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
     }
 
     let bridgesCount = 0;
+    let bridgesOpenCount = 0;
+    let bridgesClosedCount = 0;
     let gm1708Bridges = 0;
     for (const f of bridges.features) {
-      const okState = visibility.showUpcomingBridges || f.properties.state === 'active';
-      if (!okState) continue;
       if (f.properties.in_gm1708) gm1708Bridges++;
-      if (inScope(f)) bridgesCount++;
+      if (!inScope(f)) continue;
+      if (f.properties.state === 'active') bridgesOpenCount++;
+      if (f.properties.state === 'closed') bridgesClosedCount++;
+      const okState =
+        f.properties.state === 'active' ||
+        (f.properties.state === 'upcoming' && visibility.showUpcomingBridges) ||
+        (f.properties.state === 'closed' && visibility.showClosedBridges);
+      if (okState) bridgesCount++;
     }
 
     let delayedTraveltimesCount = 0;
@@ -138,20 +150,55 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
         : status.layers.speeds.count
       : null;
 
+    const coverageCount = coverageLoaded
+      ? coverage.features.filter(inScope).length
+      : status?.layers.coverage?.ready
+      ? scope === 'gm1708'
+        ? status.layers.coverage.count_gm1708
+        : status.layers.coverage.count
+      : null;
+
+    const coverageMeta = status?.layers.coverage?.meta || {};
+    const coverageRoutesCount =
+      scope === 'gm1708'
+        ? coverageMeta.traveltime_routes_gm1708 ?? null
+        : coverageMeta.traveltime_routes_total ?? null;
+    const coverageSensorsCount =
+      scope === 'gm1708'
+        ? coverageMeta.speed_sensors_gm1708 ?? null
+        : coverageMeta.speed_sensors_total ?? null;
+
     return {
       catCounts,
       visibleSituationsTotal,
       bridgesCount,
+      bridgesOpenCount,
+      bridgesClosedCount,
       delayedTraveltimesCount,
       dripsCount,
       speedsCount,
+      coverageCount,
+      coverageRoutesCount,
+      coverageSensorsCount,
       gm1708Situations,
       gm1708Bridges,
       gm1708Delayed,
       gm1708Drips,
       gm1708Speeds: status?.layers.speeds.count_gm1708 ?? 0,
     };
-  }, [scope, situations, bridges, traveltimes, drips, speeds, speedsLoaded, status, visibility]);
+  }, [
+    scope,
+    situations,
+    bridges,
+    traveltimes,
+    drips,
+    speeds,
+    coverage,
+    speedsLoaded,
+    coverageLoaded,
+    status,
+    visibility,
+  ]);
 
   const pubTime =
     status?.layers.situations.meta?.publication_time ||
@@ -385,7 +432,7 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
 
         <div className="border-t border-[var(--border-subtle)]/80" />
 
-        {/* 2. BRUGOPENINGEN */}
+        {/* 2. BEWEEGBARE BRUGGEN (OPEN & DICHT) */}
         <section className="space-y-1">
           <label className="flex items-center gap-2 py-1 px-1.5 rounded-[4px] hover:bg-[var(--bg-card-hover)] cursor-pointer transition-colors">
             <input
@@ -401,11 +448,39 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
               style={{ backgroundColor: 'var(--brug)' }}
             />
             <span className="text-xs font-bold text-[var(--text-main)] flex-1">
-              Brugopeningen
+              Beweegbare bruggen
             </span>
             <span className="font-mono text-[11px] text-[var(--status-blue)] font-semibold">
               {status?.layers.bridges.ready ? fmtCount(counts.bridgesCount) : '…'}
             </span>
+          </label>
+
+          {/* Compacte legenda: open (weg dicht), gepland, dicht (weg vrij) */}
+          <div className="pl-7 pr-1.5 flex items-center gap-2.5 text-[10px] text-[var(--text-muted)] flex-wrap">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#38bdf8] shrink-0" />
+              <span>Open ({counts.bridgesOpenCount})</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#fbbf24] shrink-0" />
+              <span>Gepland</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#0d2118] border-[1.5px] border-[#10b981] shrink-0" />
+              <span>Dicht ({counts.bridgesClosedCount})</span>
+            </span>
+          </div>
+
+          <label className="flex items-center gap-2 pl-7 pr-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={visibility.showClosedBridges}
+              onChange={(e) =>
+                onChangeVisibility({ ...visibility, showClosedBridges: e.target.checked })
+              }
+              className="accent-[#10b981] w-3 h-3 cursor-pointer shrink-0"
+            />
+            <span>ook dichte bruggen (weg vrij)</span>
           </label>
           <label className="flex items-center gap-2 pl-7 pr-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer">
             <input
@@ -458,21 +533,6 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
             </span>
             <span className="text-[var(--text-dim)] font-sans ml-1">t.o.v. normaal</span>
           </div>
-
-          <label className="flex items-center gap-2 pl-7 pr-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={visibility.showNormalRegionalTraveltimes}
-              onChange={(e) =>
-                onChangeVisibility({
-                  ...visibility,
-                  showNormalRegionalTraveltimes: e.target.checked,
-                })
-              }
-              className="accent-[#10b981] w-3 h-3 cursor-pointer shrink-0"
-            />
-            <span>ook normale reistijden (regio GM1708)</span>
-          </label>
         </section>
 
         <div className="border-t border-[var(--border-subtle)]/80" />
@@ -553,6 +613,40 @@ export const NdwLayerPanel: React.FC<NdwLayerPanelProps> = ({
             />
             <span>ook lege/uitgeschakelde DRIP&apos;s</span>
           </label>
+        </section>
+
+        <div className="border-t border-[var(--border-subtle)]/80" />
+
+        {/* 6. GEMETEN WEGEN (MEETDEKKING — LOSSE KAARTLAAG, STANDAARD UIT) */}
+        <section className="space-y-1">
+          <label className="flex items-center gap-2 py-1 px-1.5 rounded-[4px] hover:bg-[var(--bg-card-hover)] cursor-pointer transition-colors">
+            <input
+              type="checkbox"
+              checked={visibility.coverage}
+              onChange={(e) =>
+                onChangeVisibility({ ...visibility, coverage: e.target.checked })
+              }
+              className="accent-[#2dd4bf] w-3.5 h-3.5 cursor-pointer shrink-0"
+            />
+            <span
+              className="w-3.5 h-1 rounded-[1px] shrink-0"
+              style={{ backgroundColor: '#2dd4bf' }}
+            />
+            <span className="text-xs font-bold text-[var(--text-main)] flex-1">
+              Gemeten wegen (meetdekking)
+            </span>
+            <span className="font-mono text-[11px] text-[#2dd4bf] font-semibold">
+              {counts.coverageCount !== null ? fmtCount(counts.coverageCount) : '…'}
+            </span>
+          </label>
+          <div className="pl-7 pr-1.5 space-y-0.5 text-[10.5px] text-[var(--text-dim)] leading-snug">
+            <p>Toont alle gemeten NDW-trajecten en meetpunten, ook zonder afwijking.</p>
+            {counts.coverageRoutesCount !== null && counts.coverageSensorsCount !== null && (
+              <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                {fmtCount(counts.coverageRoutesCount)} trajecten · {fmtCount(counts.coverageSensorsCount)} meetpunten
+              </div>
+            )}
+          </div>
         </section>
       </div>
 

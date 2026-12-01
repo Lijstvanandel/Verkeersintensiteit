@@ -50,7 +50,7 @@ const ndwWorker = new NdwWorker(FALLBACK_POLYGON_FILE, ADJACENT_POLYGONS_FILE, N
 async function sendGzippedGeoJson(
   req: express.Request,
   res: express.Response,
-  layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes'
+  layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes' | 'coverage'
 ) {
   try {
     const requestedAll = req.query.scope === 'all';
@@ -133,6 +133,38 @@ async function startServer() {
   app.get('/api/ndw/traveltimes.geojson', (req, res) => sendGzippedGeoJson(req, res, 'traveltimes'));
   app.get('/api/ndw/speeds.geojson', (req, res) => sendGzippedGeoJson(req, res, 'speeds'));
   app.get('/api/ndw/drips.geojson', (req, res) => sendGzippedGeoJson(req, res, 'drips'));
+  app.get('/api/ndw/coverage.geojson', (req, res) => sendGzippedGeoJson(req, res, 'coverage'));
+
+  // 3a. Brugstatistieken (open & dicht + 24u / week / maand gemiddelden en aantallen)
+  app.get('/api/ndw/bridges/stats', async (req, res) => {
+    try {
+      const requestedAll = req.query.scope === 'all';
+      if (requestedAll) {
+        const token = extractBearerToken(req);
+        if (!token) {
+          return res.status(401).json({
+            error: 'OSL SSO-login vereist om Heel NL brugstatistieken op te halen',
+            code: 'auth_required',
+            issuer: OSL_ISSUER,
+          });
+        }
+        const verified = await verifyOslAccessToken(token);
+        if (!verified.ok) {
+          return res.status(verified.status).json({
+            error: verified.error || 'OSL authenticatie vereist voor Heel NL',
+            code: verified.status === 403 ? 'insufficient_scope' : 'invalid_token',
+            issuer: OSL_ISSUER,
+          });
+        }
+      }
+
+      const scope: 'gm1708' | 'all' = requestedAll ? 'all' : 'gm1708';
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json(ndwWorker.getBridgeStats(scope));
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Fout bij ophalen brugstatistieken' });
+    }
+  });
 
   // 3b. Live DRIP PNG-paneelbeeld (gevalideerde PNG-buffer direct uit NDW VmsPublication)
   app.get('/api/ndw/drip-image/:id', (req, res) => {

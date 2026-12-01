@@ -485,12 +485,13 @@ export class NdwHistoryStore {
       }
     }
 
-    // 4. GM1708 Brugopeningen
+    // 4. GM1708 Brugopeningen (alleen open/gepland loggen in 1-minuut verkeerssnapshots)
     const gmBridges: NdwBridgeLogPoint[] = [];
     let activeBridges = 0;
     for (const f of params.bridges.features) {
       if (!f.properties.in_gm1708) continue; // STRICT GM1708 POLYGON FILTER
       const p = f.properties;
+      if (p.state === 'closed') continue;
       const [lon, lat] = getFeatureMidpoint(f.geometry);
       gmBridges.push({
         id: p.id,

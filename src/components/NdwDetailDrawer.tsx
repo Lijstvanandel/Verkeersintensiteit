@@ -46,9 +46,24 @@ export const NdwDetailDrawer: React.FC<NdwDetailDrawerProps> = ({ item, onClose 
       }
       case 'bridges':
         return {
-          kicker: p.state === 'active' ? 'Brugopening · Nu open' : 'Brugopening · Gepland',
+          kicker:
+            p.state === 'active'
+              ? 'Beweegbare brug · Open (weg dicht)'
+              : p.state === 'upcoming'
+              ? 'Beweegbare brug · Opening gepland'
+              : 'Beweegbare brug · Dicht (weg vrij)',
           title: p.title,
-          color: '#38bdf8',
+          color:
+            p.state === 'active' ? '#38bdf8' : p.state === 'upcoming' ? '#fbbf24' : '#10b981',
+        };
+      case 'coverage':
+        return {
+          kicker:
+            p.kind === 'traveltime_route'
+              ? 'NDW Meetdekking · Gemeten traject'
+              : 'NDW Meetdekking · Snelheids-/telpunt',
+          title: p.name.replace(/_/g, ' '),
+          color: '#2dd4bf',
         };
       case 'traveltimes':
         return {
@@ -164,42 +179,218 @@ export const NdwDetailDrawer: React.FC<NdwDetailDrawerProps> = ({ item, onClose 
         )}
 
         {p.layer === 'bridges' && (
-          <dl className="divide-y divide-[var(--border-subtle)]/70">
-            <div className="py-2 flex items-center justify-between gap-3">
-              <dt className="text-[var(--text-muted)]">Status</dt>
-              <dd
-                className={`font-semibold ${
-                  p.state === 'active' ? 'text-[var(--status-blue)]' : 'text-[var(--accent-gold-bright)]'
-                }`}
-              >
-                {p.state === 'active' ? 'Brug staat nu open' : 'Geplande brugopening'}
-              </dd>
-            </div>
-            <div className="py-2 flex items-center justify-between gap-3">
-              <dt className="text-[var(--text-muted)]">Start opening</dt>
-              <dd className="font-mono text-[var(--text-main)]">{formatDateTimeNL(p.start_time)}</dd>
-            </div>
-            <div className="py-2 flex items-center justify-between gap-3">
-              <dt className="text-[var(--text-muted)]">Verwacht dicht</dt>
-              <dd className="font-mono text-[var(--text-main)]">{formatDateTimeNL(p.end_time)}</dd>
-            </div>
-            {p.duration_min !== null && (
-              <div className="py-2 flex items-center justify-between gap-3">
-                <dt className="text-[var(--text-muted)]">Duur</dt>
-                <dd className="font-mono text-[var(--text-main)]">{p.duration_min} minuten</dd>
+          <>
+            {/* 24 uur / Week / Maand sluitingsstatistieken (weg dicht voor scheepvaart) */}
+            <div className="rounded-[4px] bg-[var(--bg-main)] border border-[var(--border-subtle)] overflow-hidden">
+              <div className="px-3 py-2 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[var(--text-main)]">
+                  Brugsluitingen voor wegverkeer
+                </span>
+                <span className="text-[10px] font-mono text-[var(--text-dim)]">
+                  {p.ndw_connected
+                    ? p.stats.observed_days > 0
+                      ? `${p.stats.observed_days}d log`
+                      : 'NDW live'
+                    : 'Geen NDW-feed'}
+                </span>
               </div>
-            )}
-            {p.ris_code && (
-              <div className="py-2 flex items-center justify-between gap-3">
-                <dt className="text-[var(--text-muted)]">RIS-code</dt>
-                <dd className="font-mono text-[11px] text-[var(--text-muted)]">{p.ris_code}</dd>
-              </div>
-            )}
-            <div className="py-2 flex items-center justify-between gap-3">
-              <dt className="text-[var(--text-muted)]">Bron</dt>
-              <dd className="text-[var(--text-main)]">{p.source}</dd>
+              {p.ndw_connected ? (
+                <table className="w-full text-left border-collapse text-[11px] font-mono">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)]/80 text-[10px] text-[var(--text-muted)]">
+                      <th className="py-1.5 px-2.5 font-sans font-semibold">Periode</th>
+                      <th className="py-1.5 px-2 text-right font-sans font-semibold">Aantal×</th>
+                      <th className="py-1.5 px-2 text-right font-sans font-semibold">Gem. duur</th>
+                      <th className="py-1.5 px-2.5 text-right font-sans font-semibold">Totaal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]/60">
+                    {(
+                      [
+                        { label: '24 uur', data: p.stats.h24 },
+                        { label: 'Per week (7d)', data: p.stats.week },
+                        { label: 'Per maand (30d)', data: p.stats.month },
+                      ] as const
+                    ).map((row) => (
+                      <tr key={row.label}>
+                        <td className="py-1.5 px-2.5 font-sans text-[var(--text-main)]">
+                          {row.label}
+                        </td>
+                        <td className="py-1.5 px-2 text-right font-bold text-[var(--accent-gold-bright)]">
+                          {row.data.count}×
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-[var(--text-main)]">
+                          {row.data.avg_duration_min !== null
+                            ? `${row.data.avg_duration_min.toFixed(1).replace('.', ',')} min`
+                            : '—'}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right text-[var(--text-muted)]">
+                          {row.data.total_duration_min > 0
+                            ? `${row.data.total_duration_min.toFixed(0)} min`
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="p-3 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  Deze beweegbare brug uit de officiële PDOK BGT-registratie levert momenteel geen
+                  brugopeningsmeldingen aan de landelijke NDW-feed. Zodra een opening via NDW wordt
+                  gemeld, worden de 24u-, week- en maandgemiddelden automatisch bijgehouden.
+                </div>
+              )}
             </div>
-          </dl>
+
+            <dl className="divide-y divide-[var(--border-subtle)]/70">
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Huidige status</dt>
+                <dd
+                  className={`font-semibold ${
+                    p.state === 'active'
+                      ? 'text-[var(--status-blue)]'
+                      : p.state === 'upcoming'
+                      ? 'text-[var(--accent-gold-bright)]'
+                      : 'text-[var(--status-emerald)]'
+                  }`}
+                >
+                  {p.state === 'active'
+                    ? 'Brug open (weg dicht)'
+                    : p.state === 'upcoming'
+                    ? 'Opening gepland (<3u)'
+                    : 'Brug dicht (weg vrij)'}
+                </dd>
+              </div>
+              {p.road && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Weg / verbinding</dt>
+                  <dd className="font-mono text-[var(--accent-gold-bright)] font-semibold text-right">
+                    {p.road}
+                  </dd>
+                </div>
+              )}
+              {p.authority && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Beheerder</dt>
+                  <dd className="text-[var(--text-main)] text-right">{p.authority}</dd>
+                </div>
+              )}
+              {p.state !== 'closed' && (
+                <>
+                  <div className="py-2 flex items-center justify-between gap-3">
+                    <dt className="text-[var(--text-muted)]">Start opening</dt>
+                    <dd className="font-mono text-[var(--text-main)]">
+                      {formatDateTimeNL(p.start_time)}
+                    </dd>
+                  </div>
+                  <div className="py-2 flex items-center justify-between gap-3">
+                    <dt className="text-[var(--text-muted)]">Verwacht dicht</dt>
+                    <dd className="font-mono text-[var(--text-main)]">
+                      {formatDateTimeNL(p.end_time)}
+                    </dd>
+                  </div>
+                </>
+              )}
+              {p.duration_min !== null && p.state !== 'closed' && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Huidige / geplande duur</dt>
+                  <dd className="font-mono text-[var(--text-main)]">{p.duration_min} minuten</dd>
+                </div>
+              )}
+              {p.last_opening_at && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Laatste geregistreerde opening</dt>
+                  <dd className="font-mono text-[var(--text-main)]">
+                    {formatDateTimeNL(p.last_opening_at)}
+                  </dd>
+                </div>
+              )}
+              {p.next_opening_at && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Volgende geplande opening</dt>
+                  <dd className="font-mono text-[var(--accent-gold-bright)]">
+                    {formatDateTimeNL(p.next_opening_at)}
+                  </dd>
+                </div>
+              )}
+              {p.ris_code && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">RIS / ISRS-code</dt>
+                  <dd className="font-mono text-[11px] text-[var(--text-muted)]">{p.ris_code}</dd>
+                </div>
+              )}
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Bron</dt>
+                <dd className="text-[var(--text-main)] text-right">{p.source}</dd>
+              </div>
+            </dl>
+          </>
+        )}
+
+        {p.layer === 'coverage' && (
+          <>
+            <div className="p-3 rounded-[4px] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[var(--text-muted)] leading-relaxed">
+              Dit wegvak valt binnen de actieve NDW-meetdekking. Alleen wegen en meetpunten in deze
+              laag kunnen op de kaart oplichten bij een afwijking of vertraging.
+            </div>
+
+            <dl className="divide-y divide-[var(--border-subtle)]/70">
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Meettype</dt>
+                <dd className="font-semibold text-[#2dd4bf]">
+                  {p.kind === 'traveltime_route'
+                    ? 'NDW Reistijdtraject'
+                    : 'NDW Snelheids- & Intensiteitspunt'}
+                </dd>
+              </div>
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Weg</dt>
+                <dd className="font-mono font-bold text-[var(--accent-gold-bright)]">{p.road}</dd>
+              </div>
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Actuele meetstatus</dt>
+                <dd
+                  className={`font-semibold ${
+                    p.has_deviation
+                      ? 'text-[var(--accent-gold-bright)]'
+                      : p.has_live_data
+                      ? 'text-[var(--status-emerald)]'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {p.has_deviation
+                    ? 'Afwijking actief'
+                    : p.has_live_data
+                    ? 'Live gemeten · geen afwijking'
+                    : 'Geconfigureerd · geen recente passage'}
+                </dd>
+              </div>
+              {p.length_m !== null && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Trajectlengte</dt>
+                  <dd className="font-mono text-[var(--text-main)]">
+                    {p.length_m >= 1000
+                      ? `${(p.length_m / 1000).toFixed(2).replace('.', ',')} km`
+                      : `${p.length_m} m`}
+                  </dd>
+                </div>
+              )}
+              {p.lanes !== null && (
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">Rijstroken</dt>
+                  <dd className="font-mono text-[var(--text-main)]">{p.lanes}</dd>
+                </div>
+              )}
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Apparatuur / bron</dt>
+                <dd className="font-mono text-[var(--text-main)]">{p.equipment}</dd>
+              </div>
+              <div className="py-2 flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-muted)]">Meetlocatie ID</dt>
+                <dd className="font-mono text-[10px] text-[var(--text-dim)]">{p.id}</dd>
+              </div>
+            </dl>
+          </>
         )}
 
         {p.layer === 'traveltimes' && (

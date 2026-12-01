@@ -23,8 +23,11 @@ import {
 import {
   NdwAnomalyEventSummary,
   NdwAnomalyKind,
+  NdwBridgeProperties,
   NdwExportDataset,
+  NdwGeoJsonCollection,
   NdwHistoryStatsResponse,
+  NdwScope,
   NdwStatsPeriod,
 } from '../types/ndw';
 import type { NdwHistorySyncState } from '../hooks/useNdwHistorySync';
@@ -36,12 +39,15 @@ interface NdwStatsExportModalProps {
   onClose: () => void;
   historySync: NdwHistorySyncState;
   oslAuth: UseOslAuthReturn;
+  scope: NdwScope;
+  bridges: NdwGeoJsonCollection<NdwBridgeProperties>;
   onJumpToAnomaly: (anomaly: NdwAnomalyEventSummary) => void;
   onFocusLocation: (lngLat: [number, number]) => void;
 }
 
-type ModalTab = 'anomalies' | 'meetpunten' | 'trend';
+type ModalTab = 'anomalies' | 'meetpunten' | 'bruggen' | 'trend';
 type AnomalyFilter = 'all' | 'meetpunten' | 'traveltime_delay' | 'situation' | 'bridge';
+type BridgeFilter = 'all' | 'ndw_only' | 'open_now';
 
 const PERIOD_TABS: Array<{ id: NdwStatsPeriod; label: string }> = [
   { id: 'day', label: 'Per dag (24u)' },
@@ -97,6 +103,8 @@ export const NdwStatsExportModal: React.FC<NdwStatsExportModalProps> = ({
   onClose,
   historySync,
   oslAuth,
+  scope,
+  bridges,
   onJumpToAnomaly,
   onFocusLocation,
 }) => {
@@ -106,6 +114,7 @@ export const NdwStatsExportModal: React.FC<NdwStatsExportModalProps> = ({
   const [dataset, setDataset] = useState<NdwExportDataset>('all');
   const [activeTab, setActiveTab] = useState<ModalTab>('anomalies');
   const [anomalyFilter, setAnomalyFilter] = useState<AnomalyFilter>('all');
+  const [bridgeFilter, setBridgeFilter] = useState<BridgeFilter>('all');
 
   const [stats, setStats] = useState<NdwHistoryStatsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -258,6 +267,32 @@ export const NdwStatsExportModal: React.FC<NdwStatsExportModalProps> = ({
     if (!stats?.trend?.length) return 1;
     return Math.max(1, ...stats.trend.map((t) => t.anomalies || t.snapshots));
   }, [stats]);
+
+  const bridgeRows = useMemo(() => {
+    const list = bridges.features
+      .filter((f) => scope === 'all' || f.properties.in_gm1708)
+      .map((f) => {
+        const [lon, lat] = f.geometry.coordinates as [number, number];
+        return { ...f.properties, lon, lat };
+      });
+    const stateRank = (s: 'active' | 'upcoming' | 'closed') =>
+      s === 'active' ? 0 : s === 'upcoming' ? 1 : 2;
+    list.sort((a, b) => {
+      const sr = stateRank(a.state) - stateRank(b.state);
+      if (sr !== 0) return sr;
+      if (b.stats.h24.count !== a.stats.h24.count) return b.stats.h24.count - a.stats.h24.count;
+      if (b.stats.week.count !== a.stats.week.count) return b.stats.week.count - a.stats.week.count;
+      if (b.in_gm1708 !== a.in_gm1708) return Number(b.in_gm1708) - Number(a.in_gm1708);
+      return a.title.localeCompare(b.title, 'nl-NL');
+    });
+    return list;
+  }, [bridges, scope]);
+
+  const filteredBridgeRows = useMemo(() => {
+    if (bridgeFilter === 'ndw_only') return bridgeRows.filter((b) => b.ndw_connected);
+    if (bridgeFilter === 'open_now') return bridgeRows.filter((b) => b.state === 'active');
+    return bridgeRows;
+  }, [bridgeRows, bridgeFilter]);
 
   if (!isOpen) return null;
 
@@ -659,6 +694,17 @@ export const NdwStatsExportModal: React.FC<NdwStatsExportModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setActiveTab('bruggen')}
+                    className={`px-3 py-1.5 rounded-[4px] text-xs font-bold cursor-pointer ${
+                      activeTab === 'bruggen'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold-bright)] border border-[var(--border-focus)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    Bruggen 24u/wk/mnd ({bridgeRows.length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setActiveTab('trend')}
                     className={`px-3 py-1.5 rounded-[4px] text-xs font-bold cursor-pointer ${
                       activeTab === 'trend'
@@ -687,6 +733,37 @@ export const NdwStatsExportModal: React.FC<NdwStatsExportModalProps> = ({
                         onClick={() => setAnomalyFilter(f.id)}
                         className={`px-2 py-0.5 rounded-[3px] font-semibold cursor-pointer ${
                           anomalyFilter === f.id
+                            ? 'bg-[var(--accent-gold)] text-[#060e0a]'
+                            : 'bg-[var(--bg-main)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeTab === 'bruggen' && (
+                  <div className="flex items-center gap-1 flex-wrap text-[11px]">
+                    {(
+                      [
+                        { id: 'all', label: `Alle (${bridgeRows.length})` },
+                        {
+                          id: 'ndw_only',
+                          label: `Met NDW-metingen (${bridgeRows.filter((b) => b.ndw_connected).length})`,
+                        },
+                        {
+                          id: 'open_now',
+                          label: `Nu open (${bridgeRows.filter((b) => b.state === 'active').length})`,
+                        },
+                      ] as Array<{ id: BridgeFilter; label: string }>
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setBridgeFilter(f.id)}
+                        className={`px-2 py-0.5 rounded-[3px] font-semibold cursor-pointer ${
+                          bridgeFilter === f.id
                             ? 'bg-[var(--accent-gold)] text-[#060e0a]'
                             : 'bg-[var(--bg-main)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
                         }`}
@@ -840,6 +917,98 @@ export const NdwStatsExportModal: React.FC<NdwStatsExportModalProps> = ({
                             </td>
                           </tr>
                         ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 2b: Beweegbare bruggen (open & dicht + 24u / week / maand gemiddelden) */}
+              {activeTab === 'bruggen' && (
+                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-main)]">
+                  {filteredBridgeRows.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                      Geen bruggen gevonden in deze selectie.
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-[var(--border-subtle)] text-[10px] uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-card)]">
+                          <th className="py-2 px-3">Brug &amp; Beheerder</th>
+                          <th className="py-2 px-2">Status</th>
+                          <th className="py-2 px-2 text-right">24u (aantal · gem.)</th>
+                          <th className="py-2 px-2 text-right">Week 7d (aantal · gem.)</th>
+                          <th className="py-2 px-2 text-right">Maand 30d (aantal · gem.)</th>
+                          <th className="py-2 px-2 text-right">Kaart</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]/70 font-mono">
+                        {filteredBridgeRows.map((br) => {
+                          const fmtCell = (c: number, avg: number | null) =>
+                            br.ndw_connected
+                              ? `${c}× · ${avg !== null ? `${avg.toFixed(1).replace('.', ',')}m` : '—'}`
+                              : 'geen NDW-feed';
+                          return (
+                            <tr
+                              key={br.id}
+                              className="hover:bg-[var(--bg-card-hover)]/60 transition-colors"
+                            >
+                              <td className="py-2 px-3 font-sans">
+                                <div className="font-semibold text-[var(--text-main)] flex items-center gap-1.5">
+                                  <span>{br.title}</span>
+                                  {br.in_gm1708 && (
+                                    <span className="text-[10px] font-mono text-[var(--status-blue)] font-bold">
+                                      GM1708
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-[var(--text-dim)]">
+                                  {br.authority || br.source}
+                                  {br.road && br.road !== br.title ? ` · ${br.road}` : ''}
+                                </div>
+                              </td>
+                              <td className="py-2 px-2 font-sans font-semibold whitespace-nowrap">
+                                <span
+                                  className={
+                                    br.state === 'active'
+                                      ? 'text-[var(--status-blue)]'
+                                      : br.state === 'upcoming'
+                                      ? 'text-[var(--accent-gold-bright)]'
+                                      : 'text-[var(--status-emerald)]'
+                                  }
+                                >
+                                  {br.state === 'active'
+                                    ? 'Open (weg dicht)'
+                                    : br.state === 'upcoming'
+                                    ? 'Gepland (<3u)'
+                                    : 'Dicht (weg vrij)'}
+                                </span>
+                              </td>
+                              <td className="py-2 px-2 text-right text-[var(--text-main)] whitespace-nowrap">
+                                {fmtCell(br.stats.h24.count, br.stats.h24.avg_duration_min)}
+                              </td>
+                              <td className="py-2 px-2 text-right text-[var(--accent-gold-bright)] whitespace-nowrap">
+                                {fmtCell(br.stats.week.count, br.stats.week.avg_duration_min)}
+                              </td>
+                              <td className="py-2 px-2 text-right text-[var(--text-muted)] whitespace-nowrap">
+                                {fmtCell(br.stats.month.count, br.stats.month.avg_duration_min)}
+                              </td>
+                              <td className="py-2 px-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onFocusLocation([br.lon, br.lat]);
+                                    onClose();
+                                  }}
+                                  className="p-1 rounded-[3px] bg-[var(--bg-elevated)] hover:bg-[var(--accent-gold)] hover:text-[#060e0a] text-[var(--text-muted)] cursor-pointer inline-flex"
+                                  title={`Zoom naar brug ${br.title}`}
+                                >
+                                  <MapPin className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   )}

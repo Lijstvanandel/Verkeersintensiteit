@@ -145,13 +145,27 @@ export const NdwTopBar: React.FC<NdwTopBarProps> = ({
 
     for (const f of bridges.features) {
       if (scope === 'gm1708' && !f.properties.in_gm1708) continue;
-      const hay = `${f.properties.title} ${f.properties.ris_code} brug`.toLowerCase();
+      const hay = `${f.properties.title} ${f.properties.road} ${f.properties.authority} ${f.properties.ris_code} brug`.toLowerCase();
       if (hay.includes(q)) {
+        const stateText =
+          f.properties.state === 'active'
+            ? 'Brug open · weg dicht'
+            : f.properties.state === 'upcoming'
+            ? 'Opening gepland (<3u)'
+            : 'Brug dicht · weg vrij';
+        const stat24 = f.properties.ndw_connected
+          ? ` · 24u: ${f.properties.stats.h24.count}×`
+          : '';
         hits.push({
           key: `br-${f.properties.id}`,
           label: f.properties.title,
-          sublabel: f.properties.state === 'active' ? 'Brugopening nu actief' : 'Geplande brugopening',
-          accentColor: '#38bdf8',
+          sublabel: `${stateText}${stat24}${f.properties.authority ? ` · ${f.properties.authority}` : ''}`,
+          accentColor:
+            f.properties.state === 'active'
+              ? '#38bdf8'
+              : f.properties.state === 'upcoming'
+              ? '#fbbf24'
+              : '#10b981',
           inGm1708: f.properties.in_gm1708,
           item: { properties: f.properties, lngLat: f.geometry.coordinates as [number, number] },
         });

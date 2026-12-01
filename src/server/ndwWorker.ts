@@ -10,9 +10,12 @@ import {
 } from '../types/radar';
 import {
   NdwBridgeProperties,
+  NdwBridgeStatsResponse,
+  NdwCoverageProperties,
   NdwDripProperties,
   NdwGeoJsonCollection,
   NdwGeoJsonFeature,
+  NdwScope,
   NdwSituationProperties,
   NdwSourceStatus,
   NdwSpeedProperties,
@@ -20,7 +23,8 @@ import {
   NdwTravelTimeProperties,
   SituationCategory,
 } from '../types/ndw';
-import { NdwHistoryStore } from './ndwHistoryStore';
+import { NdwHistoryStore, inferRoadLabel } from './ndwHistoryStore';
+import { BridgeStatsStore, RawNdwBridgeEvent } from './bridgeStatsStore';
 
 const PDOK_GM1708_URL =
   'https://api.pdok.nl/kadaster/brk-bestuurlijke-gebieden/ogc/v1/collections/gemeentegebied/items?identificatie=GM1708';
@@ -596,6 +600,10 @@ export class NdwWorker {
     type: 'FeatureCollection',
     features: [],
   };
+  private coverageGeoJson: NdwGeoJsonCollection<NdwCoverageProperties> = {
+    type: 'FeatureCollection',
+    features: [],
+  };
 
   private dripImages = new Map<string, Buffer>();
 
@@ -606,6 +614,7 @@ export class NdwWorker {
     drips: null,
     speeds: null,
     traveltimes: null,
+    coverage: null,
   };
   private gzippedGm1708Layers: Record<string, Buffer | null> = {
     situations: null,
@@ -613,6 +622,7 @@ export class NdwWorker {
     drips: null,
     speeds: null,
     traveltimes: null,
+    coverage: null,
   };
 
   private status: NdwStatusResponse;
@@ -626,6 +636,7 @@ export class NdwWorker {
   private isPolling = false;
   private lastManualRefreshMs = 0;
   public readonly historyStore: NdwHistoryStore;
+  public readonly bridgeStore: BridgeStatsStore;
 
   constructor(
     fallbackPolygonPath: string,
@@ -687,6 +698,7 @@ export class NdwWorker {
         drips: { ready: false, count: 0, count_gm1708: 0, updated: null, meta: {} },
         speeds: { ready: false, count: 0, count_gm1708: 0, updated: null, meta: {} },
         traveltimes: { ready: false, count: 0, count_gm1708: 0, updated: null, meta: {} },
+        coverage: { ready: false, count: 0, count_gm1708: 0, updated: null, meta: {} },
       },
       sources: {
         situations: makeSource('situations'),
@@ -702,7 +714,12 @@ export class NdwWorker {
     };
 
     this.historyStore = new NdwHistoryStore(this.cacheDir);
+    this.bridgeStore = new BridgeStatsStore(this.cacheDir);
     this.loadDiskCaches();
+    if (this.ttSites.size > 0 || this.speedSites.size > 0) {
+      this.rebuildCoverageLayer(false);
+    }
+    this.rebuildBridgesLayer(this.status.layers.bridges.meta?.publication_time || null, false);
     this.recordGm1708HistorySnapshot();
   }
 
@@ -739,8 +756,12 @@ export class NdwWorker {
     return this.dripImages.get(id) || null;
   }
 
+  public getBridgeStats(scope: NdwScope = 'gm1708'): NdwBridgeStatsResponse {
+    return this.bridgeStore.buildStatsResponse(this.bridgesGeoJson, scope);
+  }
+
   public getLayerBuffer(
-    layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes',
+    layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes' | 'coverage',
     scope: 'gm1708' | 'all' = 'gm1708'
   ): { gzipped: Buffer; rawJson: string } {
     if (scope === 'gm1708') {
@@ -771,7 +792,7 @@ export class NdwWorker {
   }
 
   public getLayerCollection(
-    layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes'
+    layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes' | 'coverage'
   ): NdwGeoJsonCollection<any> {
     switch (layer) {
       case 'situations':
@@ -784,11 +805,13 @@ export class NdwWorker {
         return this.speedsGeoJson;
       case 'traveltimes':
         return this.traveltimesGeoJson;
+      case 'coverage':
+        return this.coverageGeoJson;
     }
   }
 
   private setLayerData(
-    layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes',
+    layer: 'situations' | 'bridges' | 'drips' | 'speeds' | 'traveltimes' | 'coverage',
     collection: NdwGeoJsonCollection<any>,
     meta: Record<string, any>,
     saveToDisk = true
@@ -798,6 +821,7 @@ export class NdwWorker {
     else if (layer === 'drips') this.dripsGeoJson = collection;
     else if (layer === 'speeds') this.speedsGeoJson = collection;
     else if (layer === 'traveltimes') this.traveltimesGeoJson = collection;
+    else if (layer === 'coverage') this.coverageGeoJson = collection;
 
     const raw = JSON.stringify(collection);
     this.gzippedLayers[layer] = zlib.gzipSync(raw);
@@ -1038,6 +1062,8 @@ export class NdwWorker {
     const features: Array<NdwGeoJsonFeature<NdwSituationProperties>> = [];
     let skippedNoGeom = 0;
 
+    const liveBridgeEvents: RawNdwBridgeEvent[] = [];
+
     const sitBlocks = xml.split(/<(?:[a-zA-Z0-9_-]+:)?situation(?:\s|>)/i).slice(1);
     for (const sitBlock of sitBlocks) {
       const sitId = extractAttr(sitBlock.slice(0, 200), 'id') || 'sit';
@@ -1084,6 +1110,29 @@ export class NdwWorker {
         ].filter(Boolean);
         const title = titleParts.join(' — ') || CATEGORY_DUTCH_FALLBACK[category];
 
+        // Also feed real-time bridgeSwingInOperation openings into BridgeStatsStore
+        if (subtype === 'bridgeSwingInOperation') {
+          const coord: [number, number] =
+            geom.type === 'Point'
+              ? (geom.coordinates as [number, number])
+              : (geom.coordinates as Array<[number, number]>)[0];
+          const risCode = extractFirstTagText(recXml, 'externalLocationCode') || '';
+          const startMsParsed = validity.startIso ? Date.parse(validity.startIso) : nowMs;
+          const endMsParsed = validity.endIso ? Date.parse(validity.endIso) : NaN;
+          liveBridgeEvents.push({
+            situationId: recId,
+            title: comments[0] || (roadNum ? `${roadNum} — Brug` : risCode ? `Brug ${risCode}` : 'Beweegbare brug'),
+            road: roadNum,
+            risCode,
+            source,
+            lon: coord[0],
+            lat: coord[1],
+            startMs: Number.isFinite(startMsParsed) ? startMsParsed : nowMs,
+            endMs: Number.isFinite(endMsParsed) ? endMsParsed : null,
+            feed: 'actueel_beeld',
+          });
+        }
+
         const inGm1708 =
           geom.type === 'Point'
             ? this.isPointInGm1708(geom.coordinates[0] as number, geom.coordinates[1] as number)
@@ -1120,6 +1169,9 @@ export class NdwWorker {
       }
     }
 
+    // Track real-time bridge openings & closings from actueel_beeld
+    this.bridgeStore.ingestLiveActueelBeeldBridges(liveBridgeEvents, nowMs);
+
     const catCounts: Record<string, number> = {};
     const catCountsGm1708: Record<string, number> = {};
     for (const f of features) {
@@ -1142,84 +1194,203 @@ export class NdwWorker {
     );
   }
 
-  private async updateBridges(force = false): Promise<void> {
-    const { res, notModified } = await this.fetchNdwFeed('bridges', force);
-    if (notModified || !res) return;
-
-    const xml = await this.fetchTextFromResponse(res);
-    const pubTime = extractFirstTagText(xml, 'publicationTime');
+  private rebuildBridgesLayer(pubTime: string | null, saveToDisk = true): void {
     const nowMs = Date.now();
-    const horizonMs = nowMs + 3 * 3_600_000; // Include active + upcoming (<3h) tagged clearly
-    const features: Array<NdwGeoJsonFeature<NdwBridgeProperties>> = [];
+    const collection = this.bridgeStore.buildBridgesGeoJson(
+      nowMs,
+      (lon, lat) => this.isPointInGm1708(lon, lat),
+      (lon, lat) => this.isPointInRegion(lon, lat)
+    );
+    if (!saveToDisk && collection.features.length === 0) return;
 
-    const sitBlocks = xml.split(/<(?:[a-zA-Z0-9_-]+:)?situation(?:\s|>)/i).slice(1);
-    for (const sitBlock of sitBlocks) {
-      const sitId = extractAttr(sitBlock.slice(0, 200), 'id') || 'bridge';
-      const status = extractFirstTagText(sitBlock, 'validityStatus');
-      if (status === 'suspended') continue;
+    const activeCount = collection.features.filter((f) => f.properties.state === 'active').length;
+    const activeGm1708 = collection.features.filter(
+      (f) => f.properties.state === 'active' && f.properties.in_gm1708
+    ).length;
+    const upcomingCount = collection.features.filter((f) => f.properties.state === 'upcoming').length;
+    const closedCount = collection.features.filter((f) => f.properties.state === 'closed').length;
+    const closedGm1708 = collection.features.filter(
+      (f) => f.properties.state === 'closed' && f.properties.in_gm1708
+    ).length;
+    const ndwConnectedCount = collection.features.filter((f) => f.properties.ndw_connected).length;
 
-      const startIso = extractFirstTagText(sitBlock, 'overallStartTime');
-      const endIso = extractFirstTagText(sitBlock, 'overallEndTime');
-      const startMs = startIso ? Date.parse(startIso) : NaN;
-      const endMs = endIso ? Date.parse(endIso) : NaN;
-      if (!Number.isFinite(startMs)) continue;
-      if (Number.isFinite(endMs) && nowMs > endMs) continue;
-      if (startMs > horizonMs) continue;
+    this.setLayerData(
+      'bridges',
+      collection,
+      {
+        publication_time: pubTime,
+        active_count: activeCount,
+        active_gm1708: activeGm1708,
+        upcoming_count: upcomingCount,
+        closed_count: closedCount,
+        closed_gm1708: closedGm1708,
+        ndw_connected_count: ndwConnectedCount,
+      },
+      saveToDisk
+    );
+  }
 
-      const state: 'active' | 'upcoming' = nowMs >= startMs ? 'active' : 'upcoming';
+  private rebuildCoverageLayer(saveToDisk = false): void {
+    if (this.ttSites.size === 0 && this.speedSites.size === 0) return;
 
-      const geom = extractRecordGeometry(sitBlock);
-      if (!geom) continue;
+    const liveTtMap = new Map<string, { delayed: boolean }>();
+    for (const f of this.traveltimesGeoJson.features) {
+      liveTtMap.set(f.properties.id, { delayed: f.properties.delayed });
+    }
+    const liveSpeedMap = new Map<string, { speed_kmh: number | null; flow_vph: number | null }>();
+    for (const f of this.speedsGeoJson.features) {
+      liveSpeedMap.set(f.properties.id, {
+        speed_kmh: f.properties.speed_kmh,
+        flow_vph: f.properties.flow_vph,
+      });
+    }
+
+    const features: Array<NdwGeoJsonFeature<NdwCoverageProperties>> = [];
+    let ttTotal = 0;
+    let ttGm = 0;
+    let spTotal = 0;
+    let spGm = 0;
+
+    for (const cfg of this.ttSites.values()) {
+      ttTotal++;
+      if (cfg.inGm1708) ttGm++;
+      const live = liveTtMap.get(cfg.id);
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: cfg.coords },
+        properties: {
+          id: `tt:${cfg.id}`,
+          layer: 'coverage',
+          kind: 'traveltime_route',
+          name: cfg.name,
+          road: inferRoadLabel(cfg.name, cfg.id),
+          has_live_data: Boolean(live),
+          has_deviation: Boolean(live?.delayed),
+          length_m: cfg.lengthM,
+          lanes: null,
+          equipment: 'NDW Reistijdtraject',
+          in_gm1708: cfg.inGm1708,
+          in_region: cfg.inRegion,
+        },
+      });
+    }
+
+    // Offset overlapping bidirectional speed sensors slightly so both directions stay clickable
+    const coordBuckets = new Map<string, number>();
+    for (const cfg of this.speedSites.values()) {
+      const key = `${cfg.lon.toFixed(4)},${cfg.lat.toFixed(4)}`;
+      coordBuckets.set(key, (coordBuckets.get(key) || 0) + 1);
+    }
+
+    for (const cfg of this.speedSites.values()) {
+      spTotal++;
+      if (cfg.inGm1708) spGm++;
+      const live = liveSpeedMap.get(cfg.id);
+      const road = inferRoadLabel(cfg.name, cfg.id);
+      const isHighway = road === 'A32' || road.startsWith('A');
+      const hasDeviation =
+        Boolean(live) &&
+        ((live!.speed_kmh !== null && live!.speed_kmh > 0 && live!.speed_kmh < (isHighway ? 75 : 55)) ||
+          (live!.flow_vph !== null && live!.flow_vph >= (cfg.lanes && cfg.lanes >= 2 ? 2200 : 1100)));
+
+      const key = `${cfg.lon.toFixed(4)},${cfg.lat.toFixed(4)}`;
       const coord: [number, number] =
-        geom.type === 'Point'
-          ? (geom.coordinates as [number, number])
-          : (geom.coordinates as Array<[number, number]>)[0];
-
-      const risCode = extractFirstTagText(sitBlock, 'externalLocationCode') || '';
-      const comment = extractFirstTagText(sitBlock, 'generalPublicComment');
-      const roadName = extractFirstTagText(sitBlock, 'roadName') || extractFirstTagText(sitBlock, 'roadNumber');
-      const source = extractFirstTagText(sitBlock, 'sourceName') || 'BMS01';
-      const durationMin =
-        Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
-          ? Math.max(1, Math.round((endMs - startMs) / 60_000))
-          : null;
-
-      const title = comment || roadName || (risCode ? `Brug ${risCode}` : 'Brugopening');
-      const inGm1708 = this.isPointInGm1708(coord[0], coord[1]);
-      const inRegion = this.isPointInRegion(coord[0], coord[1]);
+        (coordBuckets.get(key) || 0) > 1 && cfg.bearing !== null
+          ? offsetCoordRightOfBearing(cfg.lon, cfg.lat, cfg.bearing, 10)
+          : [cfg.lon, cfg.lat];
 
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: coord },
         properties: {
-          id: sitId,
-          layer: 'bridges',
-          title,
-          ris_code: risCode,
-          source,
-          state,
-          start_time: startIso,
-          end_time: endIso,
-          duration_min: durationMin,
-          in_gm1708: inGm1708,
-          in_region: inRegion,
+          id: `sp:${cfg.id}`,
+          layer: 'coverage',
+          kind: 'speed_sensor',
+          name: cfg.name,
+          road,
+          has_live_data: Boolean(live),
+          has_deviation: hasDeviation,
+          length_m: null,
+          lanes: cfg.lanes,
+          equipment: cfg.equipment || 'NDW Meetpunt',
+          in_gm1708: cfg.inGm1708,
+          in_region: cfg.inRegion,
         },
       });
     }
 
-    const activeCount = features.filter((f) => f.properties.state === 'active').length;
-    const activeGm1708 = features.filter((f) => f.properties.state === 'active' && f.properties.in_gm1708).length;
-
     this.setLayerData(
-      'bridges',
+      'coverage',
       { type: 'FeatureCollection', features },
       {
-        publication_time: pubTime,
-        active_count: activeCount,
-        active_gm1708: activeGm1708,
-        upcoming_count: features.length - activeCount,
-      }
+        traveltime_routes_total: ttTotal,
+        traveltime_routes_gm1708: ttGm,
+        speed_sensors_total: spTotal,
+        speed_sensors_gm1708: spGm,
+      },
+      saveToDisk
     );
+  }
+
+  private async updateBridges(force = false): Promise<void> {
+    // Ensure official PDOK BGT + TOP10NL movable bridges inside GM1708 are cataloged (cached 7 days)
+    await this.bridgeStore.ensurePdokGm1708Bridges((lon, lat) => this.isPointInGm1708(lon, lat));
+
+    const { res, notModified } = await this.fetchNdwFeed('bridges', force);
+    let pubTime: string | null = this.status.layers.bridges.meta?.publication_time || null;
+
+    if (!notModified && res) {
+      const xml = await this.fetchTextFromResponse(res);
+      pubTime = extractFirstTagText(xml, 'publicationTime') || pubTime;
+      const rawEvents: RawNdwBridgeEvent[] = [];
+
+      const sitBlocks = xml.split(/<(?:[a-zA-Z0-9_-]+:)?situation(?:\s|>)/i).slice(1);
+      for (const sitBlock of sitBlocks) {
+        const sitId = extractAttr(sitBlock.slice(0, 200), 'id') || 'bridge';
+        const status = extractFirstTagText(sitBlock, 'validityStatus');
+        if (status === 'suspended') continue;
+
+        const startIso = extractFirstTagText(sitBlock, 'overallStartTime');
+        const endIso = extractFirstTagText(sitBlock, 'overallEndTime');
+        const startMs = startIso ? Date.parse(startIso) : NaN;
+        const endMs = endIso ? Date.parse(endIso) : NaN;
+        if (!Number.isFinite(startMs)) continue;
+
+        const geom = extractRecordGeometry(sitBlock);
+        if (!geom) continue;
+        const coord: [number, number] =
+          geom.type === 'Point'
+            ? (geom.coordinates as [number, number])
+            : (geom.coordinates as Array<[number, number]>)[0];
+
+        const risCode = extractFirstTagText(sitBlock, 'externalLocationCode') || '';
+        const comment = extractFirstTagText(sitBlock, 'generalPublicComment');
+        const roadName =
+          extractFirstTagText(sitBlock, 'roadName') ||
+          extractFirstTagText(sitBlock, 'roadNumber') ||
+          '';
+        const source = extractFirstTagText(sitBlock, 'sourceName') || 'BMS01';
+        const title = comment || roadName || (risCode ? `Brug ${risCode}` : 'Beweegbare brug');
+
+        rawEvents.push({
+          situationId: sitId,
+          title,
+          road: roadName,
+          risCode,
+          source,
+          lon: coord[0],
+          lat: coord[1],
+          startMs,
+          endMs: Number.isFinite(endMs) ? endMs : null,
+          feed: 'planningsfeed',
+        });
+      }
+
+      this.bridgeStore.ingestPlanningsFeedEvents(rawEvents);
+    }
+
+    // Always rebuild bridges GeoJSON so active/upcoming/closed transitions & 24h/week/month stats stay up-to-date
+    this.rebuildBridgesLayer(pubTime, true);
   }
 
   private async updateDrips(force = false): Promise<void> {
@@ -1813,6 +1984,7 @@ export class NdwWorker {
       await this.updateTravelTimes(force);
       await sleep(1100);
       await this.updateSpeeds(force);
+      this.rebuildCoverageLayer(false);
       this.recordGm1708HistorySnapshot();
     } finally {
       this.isPolling = false;

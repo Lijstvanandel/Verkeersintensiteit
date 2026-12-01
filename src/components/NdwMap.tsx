@@ -16,6 +16,7 @@ import {
 } from '../types/radar';
 import {
   NdwBridgeProperties,
+  NdwCoverageProperties,
   NdwDripProperties,
   NdwFeatureProperties,
   NdwGeoJsonCollection,
@@ -40,6 +41,7 @@ interface NdwMapProps {
   traveltimes: NdwGeoJsonCollection<NdwTravelTimeProperties>;
   speeds: NdwGeoJsonCollection<NdwSpeedProperties>;
   drips: NdwGeoJsonCollection<NdwDripProperties>;
+  coverage: NdwGeoJsonCollection<NdwCoverageProperties>;
   selectedItem: SelectedNdwItem | null;
   onSelectItem: (item: SelectedNdwItem | null) => void;
   onOpenDetailDrawer: () => void;
@@ -187,15 +189,49 @@ function buildHoverPopupHtml(props: Record<string, any>): string {
   }
 
   if (layer === 'bridges') {
-    const isAct = props.state === 'active';
-    return `<div style="padding:7px 9px;max-width:250px;">
+    const state = props.state;
+    const stateColor =
+      state === 'active' ? '#38bdf8' : state === 'upcoming' ? '#fbbf24' : '#10b981';
+    const stateLabel =
+      state === 'active'
+        ? 'Brug open · weg dicht'
+        : state === 'upcoming'
+        ? 'Opening gepland (<3u)'
+        : 'Brug dicht · weg vrij';
+    const authText = props.authority
+      ? `<div style="font-size:10px;color:#9bb0a4;margin-top:2px;">${escapeHtml(props.authority)}</div>`
+      : '';
+    return `<div style="padding:7px 9px;max-width:265px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <span style="font-size:10px;font-weight:700;color:${isAct ? '#38bdf8' : '#fbbf24'};">
-          ${isAct ? 'Brug staat nu open' : 'Geplande brugopening'}
+        <span style="font-size:10px;font-weight:700;color:${stateColor};">
+          ${stateLabel}
         </span>
         ${gmTag}
       </div>
       <div style="font-size:11.5px;font-weight:700;color:#f5f6f4;margin-top:2px;">${escapeHtml(props.title)}</div>
+      ${authText}
+    </div>`;
+  }
+
+  if (layer === 'coverage') {
+    const isRoute = props.kind === 'traveltime_route';
+    const hasDev = props.has_deviation === true || props.has_deviation === 'true';
+    const hasLive = props.has_live_data === true || props.has_live_data === 'true';
+    const cleanName = String(props.name || '').replace(/_/g, ' ');
+    const statusTxt = hasDev
+      ? 'Afwijking actief'
+      : hasLive
+      ? 'Gemeten · geen afwijking'
+      : 'Geconfigureerd NDW-meetpunt';
+    return `<div style="padding:7px 9px;max-width:265px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:10px;font-weight:700;color:#2dd4bf;">
+          ${isRoute ? 'Meetdekking · Traject' : 'Meetdekking · Sensor'}
+        </span>
+        ${gmTag}
+      </div>
+      <div style="font-size:11.5px;font-weight:700;color:#f5f6f4;margin-top:2px;">${escapeHtml(cleanName)}</div>
+      <div style="font-size:10px;color:#9bb0a4;margin-top:2px;">${escapeHtml(statusTxt)}</div>
     </div>`;
   }
 
@@ -323,20 +359,102 @@ function buildClickPopupHtml(props: NdwFeatureProperties): string {
   }
 
   if (props.layer === 'bridges') {
-    const isAct = props.state === 'active';
-    const durRow =
-      props.duration_min !== null ? `<dt>Duur</dt><dd>~${escapeHtml(props.duration_min)} min</dd>` : '';
+    const stateColor =
+      props.state === 'active' ? '#38bdf8' : props.state === 'upcoming' ? '#fbbf24' : '#10b981';
+    const stateLabel =
+      props.state === 'active'
+        ? 'Brug open (weg dicht)'
+        : props.state === 'upcoming'
+        ? 'Geplande opening (<3u)'
+        : 'Brug dicht (weg vrij)';
+    const fmtAvg = (v: number | null) =>
+      v !== null ? `${v.toFixed(1).replace('.', ',')} min` : '—';
+    const timeRows =
+      props.state !== 'closed'
+        ? `<dt>Start</dt><dd>${escapeHtml(formatTimeHHMM(props.start_time))}</dd>
+           <dt>Verwacht dicht</dt><dd>${escapeHtml(formatTimeHHMM(props.end_time))}</dd>
+           ${props.duration_min !== null ? `<dt>Duur</dt><dd>~${escapeHtml(props.duration_min)} min</dd>` : ''}`
+        : '';
+    const authRow = props.authority
+      ? `<dt>Beheerder</dt><dd>${escapeHtml(props.authority)}</dd>`
+      : '';
+    const statsBlock = props.ndw_connected
+      ? `<table style="width:100%;margin-top:7px;border-collapse:collapse;font-family:'JetBrains Mono',monospace;font-size:10px;border-top:1px solid #1f3b2c;">
+          <thead>
+            <tr style="color:#9bb0a4;border-bottom:1px solid #1f3b2c;">
+              <th style="text-align:left;padding:3px 0;font-weight:600;">Periode</th>
+              <th style="text-align:right;padding:3px 4px;font-weight:600;">Weg dicht</th>
+              <th style="text-align:right;padding:3px 0;font-weight:600;">Gem. duur</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="padding:2px 0;color:#d6e2db;">24 uur</td>
+              <td style="padding:2px 4px;text-align:right;color:#fbbf24;font-weight:700;">${props.stats.h24.count}×</td>
+              <td style="padding:2px 0;text-align:right;color:#f5f6f4;">${fmtAvg(props.stats.h24.avg_duration_min)}</td>
+            </tr>
+            <tr>
+              <td style="padding:2px 0;color:#d6e2db;">Week (7d)</td>
+              <td style="padding:2px 4px;text-align:right;color:#fbbf24;font-weight:700;">${props.stats.week.count}×</td>
+              <td style="padding:2px 0;text-align:right;color:#f5f6f4;">${fmtAvg(props.stats.week.avg_duration_min)}</td>
+            </tr>
+            <tr>
+              <td style="padding:2px 0;color:#d6e2db;">Maand (30d)</td>
+              <td style="padding:2px 4px;text-align:right;color:#fbbf24;font-weight:700;">${props.stats.month.count}×</td>
+              <td style="padding:2px 0;text-align:right;color:#f5f6f4;">${fmtAvg(props.stats.month.avg_duration_min)}</td>
+            </tr>
+          </tbody>
+        </table>`
+      : `<div style="margin-top:6px;padding-top:5px;border-top:1px solid #1f3b2c;font-size:10px;color:#9bb0a4;line-height:1.35;">
+          PDOK BGT locatie · nog geen actieve NDW-brugopeningskoppeling voor deze brug.
+        </div>`;
+
     return `<div class="ndw-pop">
       ${gmRow}
       <h3>${escapeHtml(props.title)}</h3>
       <dl>
-        <dt>Status</dt><dd style="color:${isAct ? '#38bdf8' : '#fbbf24'};">${isAct ? 'Nu open' : 'Gepland'}</dd>
-        <dt>Start</dt><dd>${escapeHtml(formatTimeHHMM(props.start_time))}</dd>
-        <dt>Verwacht dicht</dt><dd>${escapeHtml(formatTimeHHMM(props.end_time))}</dd>
-        ${durRow}
+        <dt>Status</dt><dd style="color:${stateColor};font-weight:700;">${stateLabel}</dd>
+        ${authRow}
+        ${timeRows}
+      </dl>
+      ${statsBlock}
+      <div class="ndw-pop-footer">
+        <div class="id" title="${escapeHtml(props.id)}">${escapeHtml(props.ris_code || props.source)}</div>
+        <button type="button" class="ndw-detail-btn" data-open-drawer="true">Details</button>
+      </div>
+    </div>`;
+  }
+
+  if (props.layer === 'coverage') {
+    const cleanName = props.name.replace(/_/g, ' ');
+    const lenRow =
+      props.length_m !== null
+        ? `<dt>Lengte</dt><dd>${
+            props.length_m >= 1000
+              ? `${(props.length_m / 1000).toFixed(2).replace('.', ',')} km`
+              : `${props.length_m} m`
+          }</dd>`
+        : '';
+    const lanesRow =
+      props.lanes !== null ? `<dt>Rijstroken</dt><dd>${escapeHtml(props.lanes)}</dd>` : '';
+    const statusText = props.has_deviation
+      ? 'Afwijking actief'
+      : props.has_live_data
+      ? 'Live gemeten · normaal'
+      : 'Geconfigureerd (wacht op passage)';
+    const statusColor = props.has_deviation ? '#fbbf24' : '#2dd4bf';
+    return `<div class="ndw-pop">
+      ${gmRow}
+      <h3>${escapeHtml(cleanName)}</h3>
+      <dl>
+        <dt>Type</dt><dd style="color:#2dd4bf;">${props.kind === 'traveltime_route' ? 'Gemeten traject' : 'Snelheids-/telpunt'}</dd>
+        <dt>Weg</dt><dd>${escapeHtml(props.road)}</dd>
+        <dt>Status</dt><dd style="color:${statusColor};">${statusText}</dd>
+        ${lenRow}
+        ${lanesRow}
       </dl>
       <div class="ndw-pop-footer">
-        <div class="id" title="${escapeHtml(props.id)}">${escapeHtml(props.ris_code || props.id)}</div>
+        <div class="id" title="${escapeHtml(props.id)}">${escapeHtml(props.id)}</div>
         <button type="button" class="ndw-detail-btn" data-open-drawer="true">Details</button>
       </div>
     </div>`;
@@ -377,7 +495,8 @@ const INTERACTIVE_LAYERS = [
   'ndw-speeds-layer',
   'ndw-situation-lines',
   'ndw-traveltimes-delayed',
-  'ndw-traveltimes-normal',
+  'ndw-coverage-sensors',
+  'ndw-coverage-lines',
 ];
 
 export const NdwMap: React.FC<NdwMapProps> = ({
@@ -390,6 +509,7 @@ export const NdwMap: React.FC<NdwMapProps> = ({
   traveltimes,
   speeds,
   drips,
+  coverage,
   selectedItem,
   onSelectItem,
   onOpenDetailDrawer,
@@ -413,7 +533,7 @@ export const NdwMap: React.FC<NdwMapProps> = ({
     ? `${selectedItem.properties.layer}:${selectedItem.properties.id}`
     : null;
 
-  // Lookup map to reconstruct full typed properties (MapLibre stringifies nested arrays like DRIP `lines`)
+  // Lookup map to reconstruct full typed properties (MapLibre stringifies nested objects/arrays like bridge `stats` and DRIP `lines`)
   const featureLookupRef = useRef<Map<string, NdwFeatureProperties>>(new Map());
 
   // Filtered GeoJSON per layer based on scope + visibility
@@ -437,24 +557,32 @@ export const NdwMap: React.FC<NdwMapProps> = ({
     if (visibility.bridges) {
       for (const f of bridges.features) {
         if (!inScope(f.properties)) continue;
-        if (!visibility.showUpcomingBridges && f.properties.state !== 'active') continue;
+        if (f.properties.state === 'closed' && !visibility.showClosedBridges) continue;
+        if (f.properties.state === 'upcoming' && !visibility.showUpcomingBridges) continue;
         lookup.set(`bridges:${f.properties.id}`, f.properties);
         bridgeFeatures.push(f);
       }
     }
 
     const ttDelayedFeatures: any[] = [];
-    const ttNormalFeatures: any[] = [];
     if (visibility.traveltimes) {
       for (const f of traveltimes.features) {
         if (!inScope(f.properties)) continue;
         if (f.properties.delayed) {
           lookup.set(`traveltimes:${f.properties.id}`, f.properties);
           ttDelayedFeatures.push(f);
-        } else if (visibility.showNormalRegionalTraveltimes) {
-          lookup.set(`traveltimes:${f.properties.id}`, f.properties);
-          ttNormalFeatures.push(f);
         }
+      }
+    }
+
+    const covLineFeatures: any[] = [];
+    const covSensorFeatures: any[] = [];
+    if (visibility.coverage) {
+      for (const f of coverage.features) {
+        if (!inScope(f.properties)) continue;
+        lookup.set(`coverage:${f.properties.id}`, f.properties);
+        if (f.geometry.type === 'LineString') covLineFeatures.push(f);
+        else covSensorFeatures.push(f);
       }
     }
 
@@ -484,11 +612,12 @@ export const NdwMap: React.FC<NdwMapProps> = ({
       sitLines: { type: 'FeatureCollection', features: sitLineFeatures },
       bridges: { type: 'FeatureCollection', features: bridgeFeatures },
       ttDelayed: { type: 'FeatureCollection', features: ttDelayedFeatures },
-      ttNormal: { type: 'FeatureCollection', features: ttNormalFeatures },
+      covLines: { type: 'FeatureCollection', features: covLineFeatures },
+      covSensors: { type: 'FeatureCollection', features: covSensorFeatures },
       speeds: { type: 'FeatureCollection', features: speedFeatures },
       drips: { type: 'FeatureCollection', features: dripFeatures },
     };
-  }, [scope, visibility, situations, bridges, traveltimes, speeds, drips]);
+  }, [scope, visibility, situations, bridges, traveltimes, speeds, drips, coverage]);
 
   // Initialise MapLibre GL JS
   useEffect(() => {
@@ -640,21 +769,51 @@ export const NdwMap: React.FC<NdwMapProps> = ({
         },
       });
 
-      // 2. NDW Reistijden (normaal in regio GM1708 — optioneel)
-      map.addSource('ndw-tt-normal', {
+      // 2. NDW Meetdekking (losse kaartlaag, standaard uit — toont alle gemeten wegen & meetpunten, ook zonder afwijking)
+      map.addSource('ndw-coverage-lines', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
       });
 
       map.addLayer({
-        id: 'ndw-traveltimes-normal',
+        id: 'ndw-coverage-lines-casing',
         type: 'line',
-        source: 'ndw-tt-normal',
+        source: 'ndw-coverage-lines',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#10b981',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.4, 12, 2.8, 15, 4.2],
-          'line-opacity': 0.48,
+          'line-color': '#040a07',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.8, 12, 4.8, 15, 7],
+          'line-opacity': 0.55,
+        },
+      });
+
+      map.addLayer({
+        id: 'ndw-coverage-lines',
+        type: 'line',
+        source: 'ndw-coverage-lines',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#2dd4bf',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.5, 12, 2.8, 15, 4.4],
+          'line-opacity': 0.62,
+        },
+      });
+
+      map.addSource('ndw-coverage-sensors', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+
+      map.addLayer({
+        id: 'ndw-coverage-sensors',
+        type: 'circle',
+        source: 'ndw-coverage-sensors',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3.8, 12, 6.2, 15, 8.5],
+          'circle-color': 'rgba(45, 212, 191, 0.16)',
+          'circle-stroke-color': '#2dd4bf',
+          'circle-stroke-width': 1.4,
+          'circle-opacity': 0.85,
         },
       });
 
@@ -856,7 +1015,7 @@ export const NdwMap: React.FC<NdwMapProps> = ({
         },
       });
 
-      // 7. NDW Brugopeningen
+      // 7. Beweegbare bruggen (open, gepland & dicht)
       map.addSource('ndw-bridges', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -868,10 +1027,10 @@ export const NdwMap: React.FC<NdwMapProps> = ({
         source: 'ndw-bridges',
         filter: ['==', ['get', 'state'], 'active'],
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 8, 12, 12],
-          'circle-color': 'rgba(56, 189, 248, 0.22)',
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 9, 12, 13.5],
+          'circle-color': 'rgba(56, 189, 248, 0.24)',
           'circle-stroke-color': '#38bdf8',
-          'circle-stroke-width': 1,
+          'circle-stroke-width': 1.2,
         },
       });
 
@@ -881,20 +1040,48 @@ export const NdwMap: React.FC<NdwMapProps> = ({
         source: 'ndw-bridges',
         paint: {
           'circle-radius': [
-            'case',
-            ['==', ['get', 'state'], 'active'],
-            6.2,
-            4.5,
+            'match',
+            ['get', 'state'],
+            'active',
+            6.8,
+            'upcoming',
+            5.6,
+            4.8,
           ],
           'circle-color': [
-            'case',
-            ['==', ['get', 'state'], 'active'],
+            'match',
+            ['get', 'state'],
+            'active',
             '#38bdf8',
+            'upcoming',
             '#fbbf24',
+            '#0d2118',
           ],
-          'circle-stroke-color': '#060e0a',
-          'circle-stroke-width': 1.8,
-          'circle-opacity': ['case', ['==', ['get', 'state'], 'active'], 0.98, 0.78],
+          'circle-stroke-color': [
+            'match',
+            ['get', 'state'],
+            'active',
+            '#060e0a',
+            'upcoming',
+            '#060e0a',
+            '#10b981',
+          ],
+          'circle-stroke-width': [
+            'match',
+            ['get', 'state'],
+            'closed',
+            2.1,
+            1.8,
+          ],
+          'circle-opacity': [
+            'match',
+            ['get', 'state'],
+            'active',
+            0.98,
+            'upcoming',
+            0.92,
+            0.92,
+          ],
         },
       });
 
@@ -1044,7 +1231,8 @@ export const NdwMap: React.FC<NdwMapProps> = ({
     (m.getSource('ndw-sit-lines') as GeoJSONSource | undefined)?.setData(filteredData.sitLines as any);
     (m.getSource('ndw-bridges') as GeoJSONSource | undefined)?.setData(filteredData.bridges as any);
     (m.getSource('ndw-tt-delayed') as GeoJSONSource | undefined)?.setData(filteredData.ttDelayed as any);
-    (m.getSource('ndw-tt-normal') as GeoJSONSource | undefined)?.setData(filteredData.ttNormal as any);
+    (m.getSource('ndw-coverage-lines') as GeoJSONSource | undefined)?.setData(filteredData.covLines as any);
+    (m.getSource('ndw-coverage-sensors') as GeoJSONSource | undefined)?.setData(filteredData.covSensors as any);
     (m.getSource('ndw-speeds') as GeoJSONSource | undefined)?.setData(filteredData.speeds as any);
     (m.getSource('ndw-drips') as GeoJSONSource | undefined)?.setData(filteredData.drips as any);
   }, [filteredData, mapReady]);
